@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Чат WP</title>
+  <style>
+    @-ms-viewport { width: device-width; }
+    * { box-sizing: border-box; -ms-touch-action: manipulation; }
+    body { margin: 0; padding: 0; font-family: "Segoe UI", sans-serif; background: #111; color: #fff; }
+    .header { position: fixed; top: 0; left: 0; right: 0; height: 50px; background: #0078d7; padding: 8px 10px; z-index: 10; }
+    .header input { width: 120px; height: 34px; padding: 4px 8px; border: none; background: #fff; color: #000; font-size: 15px; }
+    .status { font-size: 12px; margin-left: 8px; color: #e0f0ff; }
+    .btn-top { float: right; height: 34px; padding: 0 10px; margin-left: 5px; background: #005a9e; color: #fff; border: 1px solid #fff; font-size: 14px; }
+    .chat-box { padding: 60px 10px 70px 10px; min-height: 100vh; }
+    .msg { margin-bottom: 12px; padding: 8px 12px; max-width: 85%; clear: both; word-wrap: break-word; }
+    .msg-other { background: #2b2b2b; float: left; border-left: 4px solid #0078d7; }
+    .msg-mine { background: #0078d7; float: right; }
+    .msg-meta { font-size: 11px; color: #ccc; margin-bottom: 4px; }
+    .msg-text { font-size: 16px; line-height: 1.3; }
+    .footer { position: fixed; bottom: 0; left: 0; right: 0; height: 56px; background: #1f1f1f; padding: 8px; border-top: 1px solid #333; }
+    .footer input { width: 72%; height: 40px; padding: 0 10px; font-size: 16px; border: none; background: #fff; color: #000; float: left; }
+    .footer button { width: 26%; height: 40px; float: right; background: #0078d7; color: #fff; border: none; font-size: 15px; font-weight: bold; }
+    .clearfix { clear: both; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <input type="text" id="username" placeholder="Имя" value="Lumia">
+    <span class="status" id="status">Загрузка...</span>
+    <button class="btn-top" onclick="clearChat()">Х</button>
+    <button class="btn-top" onclick="loadMessages()">↻</button>
+  </div>
+
+  <div class="chat-box" id="chatBox"></div>
+
+  <div class="footer">
+    <input type="text" id="msgInput" placeholder="Сообщение..." onkeydown="if(event.keyCode===13) sendMessage()">
+    <button onclick="sendMessage()">Отпр.</button>
+  </div>
+
+  <script>
+    var SUPABASE_URL = 'https://ilhhzetbjjxqhahafvta.supabase.co';
+    var SUPABASE_KEY = 'sb_publishable_vEUxUj_GNPGsGrhgmWQzVw_D0Za-Qko';
+    var TABLE = 'notes2';
+    var lastRaw = '';
+
+    var nameInput = document.getElementById('username');
+    var statusEl = document.getElementById('status');
+    var chatBox = document.getElementById('chatBox');
+    var msgInput = document.getElementById('msgInput');
+
+    try {
+      var saved = localStorage.getItem('wp_chat_name');
+      if (saved) nameInput.value = saved;
+      nameInput.onchange = function() { localStorage.setItem('wp_chat_name', nameInput.value); };
+    } catch (e) {}
+
+    function setStatus(txt) {
+      statusEl.innerHTML = txt;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function render(raw) {
+      if (raw === lastRaw) return;
+      lastRaw = raw;
+      var list = [];
+      try { if (raw) list = JSON.parse(raw); } catch (e) {}
+      if (!list || !list.length) {
+        chatBox.innerHTML = '<div style="color:#777;text-align:center;margin-top:20px;">Сообщений пока нет</div>';
+        return;
+      }
+      var html = '';
+      var myName = nameInput.value || 'Lumia';
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        var isMine = (m.user === myName);
+        html += '<div class="msg ' + (isMine ? 'msg-mine' : 'msg-other') + '">' +
+                '<div class="msg-meta">' + escapeHtml(m.user) + ' • ' + escapeHtml(m.time || '') + '</div>' +
+                '<div class="msg-text">' + escapeHtml(m.text) + '</div>' +
+                '</div><div class="clearfix"></div>';
+      }
+      chatBox.innerHTML = html;
+      window.scrollTo(0, document.body.scrollHeight);
+    }
+
+    function loadMessages() {
+      var xhr = new XMLHttpRequest();
+      var url = SUPABASE_URL + '/rest/v1/' + TABLE + '?id=eq.1&select=content&_t=' + new Date().getTime();
+      xhr.open('GET', url, true);
+      xhr.setRequestHeader('apikey', SUPABASE_KEY);
+      xhr.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
+      xhr.onreadystatechange = function() {
+        if (xhr.readyState === 4) {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            setStatus('Онлайн');
+            try {
+              var rows = JSON.parse(xhr.responseText);
+              if (rows && rows[0]) render(rows[0].content || '[]');
+            } catch (e) { setStatus('Ошибка JSON'); }
+          } else {
+            setStatus('Код: ' + xhr.status);
+          }
+        }
+      };
+      xhr.onerror = function() { setStatus('Нет сети/TLS'); };
+      xhr.send();
+    }
+
+    function saveMessages(list) {
+      var raw = JSON.stringify(list);
+      var xhr = new XMLHttpRequest();
+      var url = SUPABASE_URL + '/rest/v1/' + TABLE + '?id=eq.1';
+      xhr.open('PATCH', url, true);
+      xhr.setRequestHeader('apikey', SUPABASE_KEY);
+      xhr.setRequestHeader('Authorization', 'Bearer ' + SUPABASE_KEY);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.setRequestHeader('Prefer', 'return=minimal');
+      xhr.onreadystatechange = function() {
+        if (xhr.readyState === 4) {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            render(raw);
+            setStatus('Онлайн');
+          } else {
+            setStatus('Ошибка отпр: ' + xhr.status);
+          }
+        }
+      };
+      xhr.send(JSON.stringify({ content: raw }));
+    }
+
+    function sendMessage() {
+      var text = msgInput.value.replace(/^\s+|\s+$/g, '');
+      if (!text) return;
+      msgInput.value = '';
+      setStatus('Отправка...');
+      var list = [];
+      try { if (lastRaw) list = JSON.parse(lastRaw); } catch (e) {}
+      var d = new Date();
+      var time = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      list.push({ user: nameInput.value || 'Lumia', text: text, time: time });
+      if (list.length > 50) list = list.slice(list.length - 50);
+      saveMessages(list);
+    }
+
+    function clearChat() {
+      if (confirm('Очистить переписку на всех устройствах?')) saveMessages([]);
+    }
+
+    loadMessages();
+    setInterval(loadMessages, 2500);
+  </script>
+</body>
+</html>
